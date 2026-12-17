@@ -38,7 +38,10 @@ jobs:
     - name: Setup Android SDK
       uses: android-actions/setup-android@v3
       with:
-        packages: 'platform-tools'
+        packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+
+    - name: Accept Android Licenses
+      run: yes | sdkmanager --licenses || true
 
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@v3
@@ -56,6 +59,7 @@ jobs:
       run: |
         PKG_PATH=$(echo "$PKG" | tr '.' '/')
         mkdir -p "app/src/main/java/$PKG_PATH" "app/src/main/res/values"
+
         cat > app/build.gradle <<'GRADLEEOF'
         plugins { id 'com.android.application' }
         android {
@@ -72,18 +76,22 @@ jobs:
         dependencies { implementation 'androidx.appcompat:appcompat:1.6.1' }
         GRADLEEOF
         sed -i "s/PKG_PLACEHOLDER/$PKG/g" app/build.gradle
+
         cat > build.gradle <<'ROOTEOF'
         plugins { id 'com.android.application' version '8.2.0' apply false }
         ROOTEOF
+
         cat > settings.gradle <<'SETEOF'
         pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
         rootProject.name = "App"
         include ':app'
         SETEOF
+
         cat > gradle.properties <<'PROPEOF'
         org.gradle.jvmargs=-Xmx2048m
         android.useAndroidX=true
         PROPEOF
+
         cat > app/src/main/AndroidManifest.xml <<'MANEOF'
         <?xml version="1.0" encoding="utf-8"?>
         <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -99,6 +107,7 @@ jobs:
         </manifest>
         MANEOF
         sed -i "s/APPNAME_PLACEHOLDER/$APPNAME/g" app/src/main/AndroidManifest.xml
+
         if [ "$MODE" = "html" ]; then
           mkdir -p app/src/main/assets
           cp web/index.html app/src/main/assets/index.html
@@ -106,6 +115,7 @@ jobs:
         else
           TARGET="$WEBURL"
         fi
+
         cat > "app/src/main/java/$PKG_PATH/MainActivity.java" <<'JAVAEOF'
         package PKG_PLACEHOLDER;
         import android.annotation.SuppressLint;
