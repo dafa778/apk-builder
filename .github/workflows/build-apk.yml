@@ -38,12 +38,10 @@ jobs:
     - name: Setup Android SDK
       uses: android-actions/setup-android@v3
 
-    - name: Prepare Gradle
-      run: |
-        if [ ! -f gradlew ]; then
-          gradle wrapper --gradle-version 8.2 || true
-        fi
-        chmod +x gradlew || true
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@v3
+      with:
+        gradle-version: '8.2'
 
     - name: Generate Project (URL/HTML)
       if: github.event.inputs.mode != 'zip'
@@ -56,38 +54,39 @@ jobs:
       run: |
         PKG_PATH=$(echo "$PKG" | tr '.' '/')
         mkdir -p "app/src/main/java/$PKG_PATH" "app/src/main/res/values"
-        cat > app/build.gradle <<GRADLEEOF
+        cat > app/build.gradle <<'GRADLEEOF'
         plugins { id 'com.android.application' }
         android {
-            namespace '$PKG'
+            namespace 'PKG_PLACEHOLDER'
             compileSdk 34
             defaultConfig {
-                applicationId "$PKG"
+                applicationId "PKG_PLACEHOLDER"
                 minSdk 21
                 targetSdk 34
                 versionCode 1
-                versionName "$VERSION"
+                versionName "1.0"
             }
         }
         dependencies { implementation 'androidx.appcompat:appcompat:1.6.1' }
         GRADLEEOF
-        cat > build.gradle <<ROOTEOF
+        sed -i "s/PKG_PLACEHOLDER/$PKG/g" app/build.gradle
+        cat > build.gradle <<'ROOTEOF'
         plugins { id 'com.android.application' version '8.2.0' apply false }
         ROOTEOF
-        cat > settings.gradle <<SETEOF
+        cat > settings.gradle <<'SETEOF'
         pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
         rootProject.name = "App"
         include ':app'
         SETEOF
-        cat > gradle.properties <<PROPEOF
+        cat > gradle.properties <<'PROPEOF'
         org.gradle.jvmargs=-Xmx2048m
         android.useAndroidX=true
         PROPEOF
-        cat > app/src/main/AndroidManifest.xml <<MANEOF
+        cat > app/src/main/AndroidManifest.xml <<'MANEOF'
         <?xml version="1.0" encoding="utf-8"?>
         <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET"/>
-            <application android:label="$APPNAME" android:theme="@style/Theme.AppCompat.NoActionBar">
+            <application android:label="APPNAME_PLACEHOLDER" android:theme="@style/Theme.AppCompat.NoActionBar">
                 <activity android:name=".MainActivity" android:exported="true">
                     <intent-filter>
                         <action android:name="android.intent.action.MAIN" />
@@ -97,6 +96,7 @@ jobs:
             </application>
         </manifest>
         MANEOF
+        sed -i "s/APPNAME_PLACEHOLDER/$APPNAME/g" app/src/main/AndroidManifest.xml
         if [ "$MODE" = "html" ]; then
           mkdir -p app/src/main/assets
           cp web/index.html app/src/main/assets/index.html
@@ -104,8 +104,8 @@ jobs:
         else
           TARGET="$WEBURL"
         fi
-        cat > "app/src/main/java/$PKG_PATH/MainActivity.java" <<JAVAEOF
-        package $PKG;
+        cat > "app/src/main/java/$PKG_PATH/MainActivity.java" <<'JAVAEOF'
+        package PKG_PLACEHOLDER;
         import android.annotation.SuppressLint;
         import android.os.Bundle;
         import android.webkit.WebSettings;
@@ -122,7 +122,7 @@ jobs:
                 ws.setJavaScriptEnabled(true);
                 ws.setDomStorageEnabled(true);
                 webView.setWebViewClient(new WebViewClient());
-                webView.loadUrl("$TARGET");
+                webView.loadUrl("TARGET_PLACEHOLDER");
                 setContentView(webView);
             }
             @Override public void onBackPressed() {
@@ -131,26 +131,35 @@ jobs:
             }
         }
         JAVAEOF
+        sed -i "s/PKG_PLACEHOLDER/$PKG/g" "app/src/main/java/$PKG_PATH/MainActivity.java"
+        sed -i "s|TARGET_PLACEHOLDER|$TARGET|g" "app/src/main/java/$PKG_PATH/MainActivity.java"
 
     - name: Extract ZIP (mode zip)
       if: github.event.inputs.mode == 'zip'
       run: |
         mkdir -p project
         unzip -o project.zip -d project
-        chmod +x project/gradlew || true
 
-    - name: Build APK
+    - name: Build APK (URL/HTML)
+      if: github.event.inputs.mode != 'zip'
+      run: gradle assembleDebug --no-daemon
+
+    - name: Build APK (ZIP)
+      if: github.event.inputs.mode == 'zip'
       run: |
-        if [ "${{ github.event.inputs.mode }}" = "zip" ]; then
-          cd project
+        cd project
+        chmod +x gradlew || true
+        if [ -f gradlew ]; then ./gradlew assembleDebug --no-daemon
+        else gradle assembleDebug --no-daemon
         fi
-        ./gradlew assembleDebug --no-daemon
 
     - name: Rename APK
       run: |
-        APK=$(find . -name "*.apk" | head -n 1)
+        APK=$(find . -name "*.apk" | grep -i debug | head -n 1)
+        if [ -z "$APK" ]; then APK=$(find . -name "*.apk" | head -n 1); fi
         if [ -z "$APK" ]; then echo "APK not found"; exit 1; fi
         cp "$APK" "${{ github.event.inputs.apk_name }}.apk"
+        ls -la *.apk
 
     - name: Upload APK
       uses: actions/upload-artifact@v4
